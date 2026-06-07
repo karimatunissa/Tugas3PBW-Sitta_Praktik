@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SITTA – Bahan Ajar UT</title>
+  <link rel="stylesheet" href="/assets/css/style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <a class="logo" href="#">
+      <div class="logo-icon">UT</div>
+      <div><div class="logo-text">SITTA – Bahan Ajar</div><div class="logo-sub">Universitas Terbuka</div></div>
+    </a>
+    <nav>
+      <button :class="{active:tab==='stok'}"     @click="tab='stok'">📦 Stok</button>
+      <button :class="{active:tab==='tracking'}" @click="tab='tracking'">🚚 Tracking DO</button>
+    </nav>
+  </header>
+  <main>
+    <section v-show="tab==='stok'">
+      <ba-stock-table :items="state.stok" :upbjj-list="state.upbjjList" :kategori-list="state.kategoriList"
+        @add="onAdd" @update="onUpdate" @delete="onDelete"></ba-stock-table>
+    </section>
+    <section v-show="tab==='tracking'">
+      <do-tracking :data="state.tracking" :paket-list="state.paket" :pengiriman-list="state.pengirimanList"
+        @add-do="onAddDO" @add-progress="onAddProgress"></do-tracking>
+    </section>
+  </main>
+</div>
+
+<!-- tpl-badge -->
+<template id="tpl-badge">
+  <span class="badge" :class="cls">{{ icon }} {{ label }}</span>
+</template>
+
+<!-- tpl-modal -->
+<template id="tpl-modal">
+  <div class="modal-ov" v-if="show" @click.self="close">
+    <div class="modal-box">
+      <div class="modal-hdr">
+        <span class="modal-ttl">{{ title }}</span>
+        <button class="modal-x" @click="close">×</button>
+      </div>
+      <slot></slot>
+      <div class="modal-act" v-if="confirm">
+        <button class="btn btn-g" @click="close">Batal</button>
+        <button class="btn btn-d" @click="$emit('submit')">Hapus</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- tpl-stock -->
+<template id="tpl-stock">
+  <div>
+    <div class="page-title">Stok Bahan Ajar</div>
+    <div class="card">
+      <div class="filter-bar">
+        <div class="fg"><label>UT-Daerah</label>
+          <select v-model="filterUpbjj"><option value="">Semua</option><option v-for="u in upbjjList" :key="u" :value="u">{{ u }}</option></select></div>
+        <div class="fg" v-if="filterUpbjj"><label>Kategori</label>
+          <select v-model="filterKategori"><option value="">Semua</option><option v-for="k in filteredKategori" :key="k" :value="k">{{ k }}</option></select></div>
+        <div class="fg"><label>Urut</label>
+          <select v-model="sortBy"><option value="judul">Judul</option><option value="qty">Stok</option><option value="harga">Harga</option></select></div>
+        <div class="fg"><label>&nbsp;</label><button class="btn btn-g btn-sm" @click="sortAsc=!sortAsc">{{ sortAsc?'↑ Asc':'↓ Desc' }}</button></div>
+        <div class="fg"><label>Reorder</label>
+          <select v-model="filterReorder">
+            <option value="">Semua</option>
+            <option value="menipis">Stok Menipis (qty &lt; safety)</option>
+            <option value="kosong">Stok Kosong (qty = 0)</option>
+            <option value="semua">Menipis + Kosong</option>
+          </select></div>
+        <div class="fg" style="margin-left:auto"><label>&nbsp;</label>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-g btn-sm" @click="resetFilter">Reset</button>
+            <button class="btn btn-y btn-sm" @click="openAdd">+ Tambah</button>
+          </div></div>
+      </div>
+    </div>
+    <div class="card" style="padding:0">
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Kode / Judul</th><th>Kategori</th><th>UPBJJ</th><th>Rak</th><th>Harga</th><th>Stok</th><th>Safety</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody>
+            <tr v-if="!filteredItems.length"><td colspan="9" class="empty"><div style="font-size:32px">📭</div><div>Tidak ada data</div></td></tr>
+            <tr v-for="item in filteredItems" :key="item.kode">
+              <td><div style="font-weight:600">{{ item.kode }}</div><div style="color:var(--muted);font-size:12px">{{ item.judul }}</div></td>
+              <td>{{ item.kategori }}</td><td>{{ item.upbjj }}</td><td>{{ item.lokasiRak }}</td>
+              <td>{{ item.harga | rupiah }}</td><td>{{ item.qty | buah }}</td><td>{{ item.safety | buah }}</td>
+              <td><div class="has-tt"><status-badge :qty="item.qty" :safety="item.safety"></status-badge><div class="tt" v-html="item.catatanHTML"></div></div></td>
+              <td><div style="display:flex;gap:4px">
+                <button class="btn btn-g btn-sm" @click="openEdit(item)">✏</button>
+                <button class="btn btn-d btn-sm" @click="askDelete(item)">🗑</button>
+              </div></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Modal Tambah -->
+    <app-modal :show="showAdd" title="Tambah Bahan Ajar" @close="showAdd=false">
+      <div class="form-grid" @keyup="onEnterAdd">
+        <div class="field"><label>Kode MK</label><input type="text" v-model="form.kode" placeholder="EKMA4116"><span class="err" v-if="errors.kode">{{errors.kode}}</span></div>
+        <div class="field" style="grid-column:span 2"><label>Judul</label><input type="text" class="full" v-model="form.judul"><span class="err" v-if="errors.judul">{{errors.judul}}</span></div>
+        <div class="field"><label>Kategori</label><select v-model="form.kategori"><option value="">--</option><option v-for="k in kategoriList" :key="k" :value="k">{{k}}</option></select><span class="err" v-if="errors.kategori">{{errors.kategori}}</span></div>
+        <div class="field"><label>UPBJJ</label><select v-model="form.upbjj"><option value="">--</option><option v-for="u in upbjjList" :key="u" :value="u">{{u}}</option></select><span class="err" v-if="errors.upbjj">{{errors.upbjj}}</span></div>
+        <div class="field"><label>Lokasi Rak</label><input type="text" v-model="form.lokasiRak" placeholder="R1-A1"></div>
+        <div class="field"><label>Harga (Rp)</label><input type="number" v-model="form.harga" min="0"><span class="err" v-if="errors.harga">{{errors.harga}}</span></div>
+        <div class="field"><label>Qty</label><input type="number" v-model="form.qty" min="0"></div>
+        <div class="field"><label>Safety</label><input type="number" v-model="form.safety" min="0"></div>
+        <div class="field" style="grid-column:span 2"><label>Catatan HTML</label><input type="text" class="full" v-model="form.catatanHTML"></div>
+      </div>
+      <div class="modal-act"><button class="btn btn-g" @click="showAdd=false">Batal</button><button class="btn btn-p" @click="saveAdd">Simpan</button></div>
+    </app-modal>
+
+    <!-- Modal Edit -->
+    <app-modal :show="showEdit" title="Edit Bahan Ajar" @close="showEdit=false">
+      <div class="form-grid" @keyup="onEnterEdit">
+        <div class="field"><label>Kode MK</label><input type="text" v-model="form.kode" disabled></div>
+        <div class="field" style="grid-column:span 2"><label>Judul</label><input type="text" class="full" v-model="form.judul"><span class="err" v-if="errors.judul">{{errors.judul}}</span></div>
+        <div class="field"><label>Kategori</label><select v-model="form.kategori"><option v-for="k in kategoriList" :key="k" :value="k">{{k}}</option></select></div>
+        <div class="field"><label>UPBJJ</label><select v-model="form.upbjj"><option v-for="u in upbjjList" :key="u" :value="u">{{u}}</option></select></div>
+        <div class="field"><label>Lokasi Rak</label><input type="text" v-model="form.lokasiRak"></div>
+        <div class="field"><label>Harga (Rp)</label><input type="number" v-model="form.harga" min="0"><span class="err" v-if="errors.harga">{{errors.harga}}</span></div>
+        <div class="field"><label>Qty</label><input type="number" v-model="form.qty" min="0"></div>
+        <div class="field"><label>Safety</label><input type="number" v-model="form.safety" min="0"></div>
+        <div class="field" style="grid-column:span 2"><label>Catatan HTML</label><input type="text" class="full" v-model="form.catatanHTML"></div>
+      </div>
+      <div class="modal-act"><button class="btn btn-g" @click="showEdit=false">Batal</button><button class="btn btn-p" @click="saveEdit">Update</button></div>
+    </app-modal>
+
+    <app-modal :show="showDel" title="Hapus Bahan Ajar" :confirm="true" @close="showDel=false" @submit="confirmDelete">
+      <p v-if="delTarget">Yakin menghapus <strong>{{ delTarget.judul }}</strong>?</p>
+    </app-modal>
+  </div>
+</template>
+
+<!-- tpl-tracking -->
+<template id="tpl-tracking">
+  <div>
+    <div class="page-title">Tracking Delivery Order</div>
+    <div class="card">
+      <div style="display:flex;gap:10px;align-items:center">
+        <input type="text" v-model="query" @keyup="onEsc" placeholder="Cari Nomor DO atau NIM… (Esc untuk reset)" style="flex:1">
+        <button class="btn btn-g btn-sm" @click="query=''" v-if="query">✕ Clear</button>
+        <button class="btn btn-y" @click="showForm=!showForm">{{ showForm?'✕ Tutup':'+ DO Baru' }}</button>
+      </div>
+    </div>
+
+    <div class="card" v-if="showForm">
+      <div style="font-weight:700;color:var(--b);margin-bottom:14px">Form Delivery Order Baru</div>
+      <div class="form-grid" @keyup="onEnter">
+        <div class="field"><label>Nomor DO</label><input type="text" :value="nextDO" disabled></div>
+        <div class="field"><label>NIM</label><input type="text" v-model="form.nim" placeholder="123456789"><span class="err" v-if="errors.nim">{{errors.nim}}</span></div>
+        <div class="field"><label>Nama</label><input type="text" v-model="form.nama"><span class="err" v-if="errors.nama">{{errors.nama}}</span></div>
+        <div class="field"><label>Ekspedisi</label>
+          <select v-model="form.ekspedisi"><option value="">--</option><option v-for="p in pengirimanList" :key="p.kode" :value="p.nama">{{p.nama}}</option></select>
+          <span class="err" v-if="errors.ekspedisi">{{errors.ekspedisi}}</span></div>
+        <div class="field" style="grid-column:span 2"><label>Paket</label>
+          <select v-model="form.paket" class="full"><option value="">-- Pilih Paket --</option><option v-for="p in paketList" :key="p.kode" :value="p.kode">{{p.kode}} – {{p.nama}}</option></select>
+          <div class="detail-isi" v-if="selectedPaket"><strong>Isi paket:</strong><ul><li v-for="isi in selectedPaket.isi" :key="isi">{{isi}}</li></ul><div style="margin-top:6px">Total: <strong>{{selectedPaket.harga|rupiah}}</strong></div></div>
+          <span class="err" v-if="errors.paket">{{errors.paket}}</span></div>
+        <div class="field"><label>Tanggal Kirim</label><input type="date" v-model="form.tanggalKirim">
+          <div style="font-size:11px;color:var(--muted);margin-top:3px" v-if="form.tanggalKirim">{{form.tanggalKirim|tglIndo}}</div>
+          <span class="err" v-if="errors.tanggalKirim">{{errors.tanggalKirim}}</span></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:14px;gap:8px">
+        <button class="btn btn-g" @click="showForm=false">Batal</button>
+        <button class="btn btn-p" @click="saveDO">Simpan DO</button>
+      </div>
+    </div>
+
+    <div class="empty card" v-if="!results.length"><div style="font-size:32px">🔍</div><div>Tidak ditemukan</div></div>
+    <div class="do-card" v-for="(doObj,idx) in results" :key="idx">
+      <div class="do-hdr"><span class="do-no">{{getKey(doObj)}}</span><span class="badge b-warn">{{getVal(doObj).status}}</span></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:14px;font-size:13px">
+        <div><span style="color:var(--muted)">NIM:</span> {{getVal(doObj).nim}}</div>
+        <div><span style="color:var(--muted)">Nama:</span> {{getVal(doObj).nama}}</div>
+        <div><span style="color:var(--muted)">Ekspedisi:</span> {{getVal(doObj).ekspedisi}}</div>
+        <div><span style="color:var(--muted)">Tanggal:</span> {{getVal(doObj).tanggalKirim|tglIndo}}</div>
+        <div><span style="color:var(--muted)">Paket:</span> {{getVal(doObj).paket}}</div>
+        <div><span style="color:var(--muted)">Total:</span> <strong>{{getVal(doObj).total|rupiah}}</strong></div>
+      </div>
+      <div class="timeline">
+        <div class="tl-item" v-for="(p,i) in getVal(doObj).perjalanan" :key="i">
+          <div class="tl-time">{{p.waktu}}</div><div class="tl-ket">{{p.keterangan}}</div>
+        </div>
+      </div>
+      <div style="margin-top:10px"><button class="btn btn-g btn-sm" @click="addProgress(doObj)">+ Tambah Status</button></div>
+    </div>
+  </div>
+</template>
+
+<script src="https://cdn.jsdelivr.net/npm/vue@2/dist/vue.js"></script>
+<script src="/js/services/api.js"></script>
+<script src="/js/components/status-badge.js"></script>
+<script src="/js/components/app-modal.js"></script>
+<script src="/js/components/stock-table.js"></script>
+<script src="/js/components/do-tracking.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
